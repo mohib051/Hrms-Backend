@@ -1,0 +1,3 @@
+ALTER TABLE "hrms"."Timesheet"
+  ADD COLUMN "draftVersion" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "draftRows" JSONB NOT NULL DEFAULT '{}';

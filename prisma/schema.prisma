@@ -1,0 +1,482 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["hrms"]
+}
+
+enum Role {
+  EMPLOYEE
+  MANAGER
+  HR_ADMIN
+  SYSTEM_ADMIN
+
+  @@schema("hrms")
+}
+
+model AppUser {
+  id          String     @id @default(uuid()) @db.Uuid
+  authSubject String?    @unique @db.Uuid
+  email       String     @unique
+  active      Boolean    @default(true)
+  providerBanned Boolean @default(false)
+  loginAfter  DateTime?  @db.Timestamptz
+  roles       UserRole[]
+  employee    Employee?
+  audit       AuditLog[]
+  corrections AttendanceCorrection[]
+  leaveActions LeaveAction[]
+  submissions TimesheetRevision[]
+  timesheetActions TimesheetAction[]
+  imports ImportBatch[]
+  notifications Notification[]
+
+  @@schema("hrms")
+}
+
+model UserRole {
+  userId String  @db.Uuid
+  role   Role
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([userId, role])
+  @@schema("hrms")
+}
+
+model Employee {
+  id            String                @id @default(uuid()) @db.Uuid
+  userId        String                @unique @db.Uuid
+  code          String                @unique
+  name          String
+  designation   String?
+  startDate     DateTime              @db.Date
+  endDate       DateTime?             @db.Date
+  departmentId  String?               @db.Uuid
+  user          AppUser               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  department    Department?           @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  managers      ReportingAssignment[] @relation("ReportsTo")
+  reports       ReportingAssignment[] @relation("Manages")
+  projects      EmployeeProject[]
+  schedules     ScheduleAssignment[]
+  sessions      AttendanceSession[]
+  corrections   AttendanceCorrection[]
+  receipts      CommandReceipt[]
+  tasks         DailyTask[]
+  leaves        LeaveRequest[]
+  leaveSlots    LeaveSlot[]
+  leaveLedger   LeaveLedger[]
+  timesheets    Timesheet[]
+  imports       ImportBatch[]
+  historical    HistoricalDay[]
+
+  @@index([departmentId])
+  @@schema("hrms")
+}
+
+model Department {
+  id        String     @id @default(uuid()) @db.Uuid
+  name      String     @unique
+  employees Employee[]
+
+  @@schema("hrms")
+}
+
+model ReportingAssignment {
+  id         String    @id @default(uuid()) @db.Uuid
+  employeeId String    @db.Uuid
+  managerId  String    @db.Uuid
+  startsAt   DateTime  @default(now()) @db.Timestamptz
+  endsAt     DateTime? @db.Timestamptz
+  employee   Employee  @relation("ReportsTo", fields: [employeeId], references: [id], onDelete: Restrict)
+  manager    Employee  @relation("Manages", fields: [managerId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, endsAt])
+  @@index([managerId, endsAt])
+  @@schema("hrms")
+}
+
+model Client {
+  id       String    @id @default(uuid()) @db.Uuid
+  name     String    @unique
+  projects Project[]
+
+  @@schema("hrms")
+}
+
+model Project {
+  id          String            @id @default(uuid()) @db.Uuid
+  clientId    String            @db.Uuid
+  name        String
+  client      Client            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  assignments EmployeeProject[]
+  tasks       DailyTask[]
+
+  @@unique([clientId, name])
+  @@schema("hrms")
+}
+
+model EmployeeProject {
+  id         String    @id @default(uuid()) @db.Uuid
+  employeeId String    @db.Uuid
+  projectId  String    @db.Uuid
+  startsAt   DateTime  @default(now()) @db.Timestamptz
+  endsAt     DateTime? @db.Timestamptz
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, endsAt])
+  @@index([projectId])
+  @@schema("hrms")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @db.Uuid
+  action    String
+  targetId  String   @db.Uuid
+  requestId String   @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz
+  actor     AppUser  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([targetId, createdAt])
+  @@schema("hrms")
+}
+
+model WorkSchedule {
+  id          String               @id @default(uuid()) @db.Uuid
+  name        String               @unique
+  minutes     Int[]
+  assignments ScheduleAssignment[]
+
+  @@schema("hrms")
+}
+
+model ScheduleAssignment {
+  id         String       @id @default(uuid()) @db.Uuid
+  employeeId String      @db.Uuid
+  scheduleId String      @db.Uuid
+  startsOn   DateTime    @db.Date
+  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  schedule   WorkSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, startsOn])
+  @@schema("hrms")
+}
+
+model Holiday {
+  date DateTime @id @db.Date
+  name String
+
+  @@schema("hrms")
+}
+
+model AttendanceSession {
+  id         String                 @id @default(uuid()) @db.Uuid
+  employeeId String                 @db.Uuid
+  workDate   DateTime               @db.Date
+  startedAt  DateTime               @db.Timestamptz
+  endedAt    DateTime?              @db.Timestamptz
+  resolvedAt DateTime?              @db.Timestamptz
+  employee   Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  breaks     AttendanceBreak[]
+  corrections AttendanceCorrection[]
+
+  @@index([employeeId, workDate])
+  @@schema("hrms")
+}
+
+model AttendanceBreak {
+  id         String            @id @default(uuid()) @db.Uuid
+  sessionId  String            @db.Uuid
+  startedAt  DateTime          @db.Timestamptz
+  endedAt    DateTime?         @db.Timestamptz
+  session    AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId])
+  @@schema("hrms")
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  RETURNED
+  CANCELED
+  CANCEL_REQUESTED
+
+  @@schema("hrms")
+}
+
+model AttendanceCorrection {
+  id         String              @id @default(uuid()) @db.Uuid
+  employeeId String              @db.Uuid
+  sessionId  String?             @db.Uuid
+  workDate   DateTime            @db.Date
+  startedAt  DateTime            @db.Timestamptz
+  endedAt    DateTime            @db.Timestamptz
+  reason     String
+  status     RequestStatus       @default(PENDING)
+  reviewerId String?             @db.Uuid
+  reviewedAt DateTime?           @db.Timestamptz
+  reviewNote String?
+  createdAt  DateTime            @default(now()) @db.Timestamptz
+  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  session    AttendanceSession?  @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  reviewer   AppUser?            @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, workDate, status])
+  @@schema("hrms")
+}
+
+model CommandReceipt {
+  employeeId String   @db.Uuid
+  action     String
+  key        String
+  response   Json
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, action, key])
+  @@schema("hrms")
+}
+
+enum TaskStatus {
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+
+  @@schema("hrms")
+}
+
+model DailyTask {
+  id         String     @id @default(uuid()) @db.Uuid
+  employeeId String     @db.Uuid
+  projectId  String?    @db.Uuid
+  projectName String?
+  workDate   DateTime   @db.Date
+  title      String
+  remarks    String?
+  status     TaskStatus
+  deletedAt  DateTime?  @db.Timestamptz
+  updatedAt  DateTime   @updatedAt @db.Timestamptz
+  employee   Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  project    Project?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, workDate])
+  @@schema("hrms")
+}
+
+model LeaveType {
+  id            String         @id @default(uuid()) @db.Uuid
+  code          String         @unique
+  name          String
+  balanceRequired Boolean       @default(true)
+  policies      LeavePolicy[]
+  requests      LeaveRequest[]
+  ledger        LeaveLedger[]
+
+  @@schema("hrms")
+}
+
+model LeavePolicy {
+  id            String     @id @default(uuid()) @db.Uuid
+  leaveTypeId   String     @db.Uuid
+  startsOn      DateTime   @db.Date
+  annualUnits   Int
+  carryCapUnits Int        @default(0)
+  accrual       String     @default("MANUAL")
+  leaveType     LeaveType  @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([leaveTypeId, startsOn])
+  @@schema("hrms")
+}
+
+model LeaveRequest {
+  id          String         @id @default(uuid()) @db.Uuid
+  employeeId  String         @db.Uuid
+  leaveTypeId String         @db.Uuid
+  from        DateTime       @db.Date
+  through     DateTime       @db.Date
+  reason      String
+  status      RequestStatus  @default(PENDING)
+  createdAt   DateTime       @default(now()) @db.Timestamptz
+  employee    Employee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType   LeaveType      @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  days        LeaveSlot[]
+  ledger      LeaveLedger[]
+  actions     LeaveAction[]
+
+  @@index([employeeId, status, from])
+  @@schema("hrms")
+}
+
+model LeaveSlot {
+  requestId  String        @db.Uuid
+  employeeId String        @db.Uuid
+  date       DateTime      @db.Date
+  half       Int
+  reserved   Boolean       @default(true)
+  request    LeaveRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  employee   Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([requestId, date, half])
+  @@index([employeeId, date])
+  @@schema("hrms")
+}
+
+model LeaveLedger {
+  id          String        @id @default(uuid()) @db.Uuid
+  employeeId  String        @db.Uuid
+  leaveTypeId String        @db.Uuid
+  requestId   String?       @db.Uuid
+  year        Int
+  units       Int
+  key         String        @unique
+  reason      String
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+  employee    Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType   LeaveType     @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  request     LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, leaveTypeId, year])
+  @@schema("hrms")
+}
+
+model LeaveAction {
+  id         String        @id @default(uuid()) @db.Uuid
+  requestId  String        @db.Uuid
+  actorId    String        @db.Uuid
+  decision   RequestStatus
+  reason     String?
+  createdAt  DateTime      @default(now()) @db.Timestamptz
+  request    LeaveRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor      AppUser       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@schema("hrms")
+}
+
+enum TimesheetState {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  APPROVED
+
+  @@schema("hrms")
+}
+
+model Timesheet {
+  id            String              @id @default(uuid()) @db.Uuid
+  employeeId    String              @db.Uuid
+  month         String
+  state         TimesheetState      @default(DRAFT)
+  version       Int                 @default(0)
+  draftVersion  Int                 @default(0)
+  draftRows     Json                @default("{}")
+  employee      Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  revisions     TimesheetRevision[]
+  actions       TimesheetAction[]
+
+  @@unique([employeeId, month])
+  @@index([month, state])
+  @@schema("hrms")
+}
+
+model TimesheetRevision {
+  timesheetId String     @db.Uuid
+  version     Int
+  snapshot    Json
+  submittedAt DateTime   @default(now()) @db.Timestamptz
+  submittedBy String     @db.Uuid
+  timesheet   Timesheet  @relation(fields: [timesheetId], references: [id], onDelete: Restrict)
+  submitter   AppUser    @relation(fields: [submittedBy], references: [id], onDelete: Restrict)
+  actions     TimesheetAction[]
+
+  @@id([timesheetId, version])
+  @@schema("hrms")
+}
+
+model TimesheetAction {
+  id          String            @id @default(uuid()) @db.Uuid
+  timesheetId String            @db.Uuid
+  version     Int?
+  actorId     String            @db.Uuid
+  state       TimesheetState
+  reason      String?
+  createdAt   DateTime          @default(now()) @db.Timestamptz
+  timesheet   Timesheet         @relation(fields: [timesheetId], references: [id], onDelete: Restrict)
+  revision    TimesheetRevision? @relation(fields: [timesheetId, version], references: [timesheetId, version], onDelete: Restrict)
+  actor       AppUser           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([timesheetId, createdAt])
+  @@schema("hrms")
+}
+
+model ImportBatch {
+  id          String      @id @default(uuid()) @db.Uuid
+  fileHash    String
+  employeeId  String      @db.Uuid
+  actorId     String      @db.Uuid
+  month       String
+  status      String      @default("NEEDS_REVIEW")
+  version     Int         @default(1)
+  metadata    Json
+  createdAt   DateTime    @default(now()) @db.Timestamptz
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  actor       AppUser     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  rows        HistoricalDay[]
+
+  @@unique([employeeId, month, fileHash])
+  @@index([status, createdAt])
+  @@schema("hrms")
+}
+
+model HistoricalDay {
+  id              String       @id @default(uuid()) @db.Uuid
+  batchId         String       @db.Uuid
+  employeeId      String       @db.Uuid
+  workDate        DateTime     @db.Date
+  reportedMinutes Int?
+  activity        String?
+  comments        String?
+  sourceRow       Int
+  raw             Json
+  warnings        String[]
+  accepted        Boolean      @default(false)
+  batch           ImportBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  employee        Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, workDate])
+  @@index([employeeId, workDate])
+  @@schema("hrms")
+}
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  recipientId String    @db.Uuid
+  key         String    @unique
+  type        String
+  message     String
+  readAt      DateTime? @db.Timestamptz
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  recipient   AppUser   @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@index([recipientId, createdAt])
+  @@schema("hrms")
+}
+
+model JobCheckpoint {
+  id        String  @id
+  cursor    String? @db.Uuid
+  completed Boolean @default(false)
+
+  @@schema("hrms")
+}
