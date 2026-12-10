@@ -115,6 +115,10 @@ test("timesheets can be revised before month-end and reviewers see only submitte
   const decision = await request(`${path}/review`, "POST", { expectedVersion: 3, decision: "APPROVED" }, "reviewer");
   assert.equal(decision.state, "APPROVED");
   await request(`${path}/withdraw`, "POST", { expectedVersion: 3 }, "employee", 409);
+  await request(`${path}/draft`, "PATCH", { expectedVersion: 3, expectedDraftVersion: 2,
+    rows: [{ workDate: "2026-12-31", taskText: "Attempted edit after approval" }] }, "employee", 409);
+  await request(`${path}/submit`, "POST", { expectedVersion: 3, expectedDraftVersion: 2 }, "employee", 409);
+  assert.equal((await request(monthPath)).state, "APPROVED");
   const excel = await request(`${path}/export`);
   assert.ok(excel.includes("Revised handoff"));
   assert.ok(excel.includes("Confirm in the next sprint"));
