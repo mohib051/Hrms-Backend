@@ -17,6 +17,8 @@ import { createTimesheets } from "./src/work/timesheets.js";
 import { createReports } from "./src/work/reports.js";
 import { createMaintenance } from "./src/work/maintenance.js";
 import { createImports } from "./src/spreadsheets/imports.js";
+import { createPayroll } from "./src/work/payroll.js";
+import { createPayrollStorage } from "./src/work/payrollStorage.js";
 
 export function createApp({
   frontendOrigins = (process.env.FRONTEND_ORIGINS ?? process.env.FRONTEND_URL
@@ -24,6 +26,7 @@ export function createApp({
   probeDatabase = checkDatabase,
   getDb = getDatabase,
   provider = createAuthProvider(),
+  payrollStorage = createPayrollStorage(),
 } = {}) {
   for (const origin of frontendOrigins) {
     const url = URL.parse(origin);
@@ -72,7 +75,7 @@ export function createApp({
   app.get("/api/v1/auth/me", auth, (req, res) => res.json(req.identity));
   const directoryPaths = ["employees", "departments", "clients", "projects"];
   const protectedPaths = [...directoryPaths, "attendance", "calendar", "holidays", "work-schedules",
-    "daily-tasks", "leaves", "leave-policies", "timesheets", "dashboard", "reports", "imports", "notifications", "audit-logs"]
+    "daily-tasks", "leaves", "leave-policies", "timesheets", "dashboard", "reports", "imports", "notifications", "audit-logs", "payroll"]
     .map((path) => `/api/v1/${path}`);
   app.use(protectedPaths, auth);
   app.use(protectedPaths,
@@ -85,7 +88,7 @@ export function createApp({
     }));
   app.use("/api/v1", createDirectory(provider));
   app.use("/api/v1", createAttendance(), createTasks(), createLeave(), createTimesheets(),
-    createReports(), createImports(), createMaintenance(getDb));
+    createReports(), createImports(), createPayroll(payrollStorage), createMaintenance(getDb, payrollStorage));
 
   app.use((req, res) => sendError(req, res, 404, "NOT_FOUND", "Route not found"));
   app.use((error, req, res, next) => {
@@ -99,7 +102,10 @@ export function createApp({
     if (error.code === "P2025") return sendError(req, res, 404, "NOT_FOUND", "Record not found");
     if (["P2021", "P2022"].includes(error.code)) {
       console.error({ requestId: req.id, code: "DATABASE_SCHEMA_OUTDATED", cause: error.code });
-      return sendError(req, res, 503, "DATABASE_SCHEMA_OUTDATED", "Apply the pending HRMS database migrations");
+      const message = req.path.startsWith("/api/v1/payroll")
+        ? "Apply the pending payroll migration from hrms-backend with npx prisma migrate deploy, then rebuild and restart the backend."
+        : "Apply the pending HRMS database migrations";
+      return sendError(req, res, 503, "DATABASE_SCHEMA_OUTDATED", message);
     }
     if (error.type === "entity.parse.failed") {
       return sendError(req, res, 400, "INVALID_JSON", "Request body must be valid JSON");

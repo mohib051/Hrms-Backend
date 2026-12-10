@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import { HttpError } from "../http-error.js";
 import { creditAnnualLeave } from "./annualLeave.js";
+import { cleanupPayroll } from "./payroll.js";
 import { addDays, calendar, dateKey, dayOf, notify, withEmployee, yearOf } from "./shared.js";
 
 function cronAuthorized(value) {
@@ -12,8 +13,12 @@ function cronAuthorized(value) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-export function createMaintenance(getDb) {
+export function createMaintenance(getDb, payrollStorage) {
   const router = Router();
+  router.get("/jobs/payroll-cleanup", async (req, res) => {
+    if (!cronAuthorized(req.get("Authorization"))) throw new HttpError(401, "AUTH_REQUIRED", "Job credentials required");
+    res.json(await cleanupPayroll(await getDb(), payrollStorage));
+  });
   router.get("/jobs/daily", async (req, res) => {
     if (!cronAuthorized(req.get("Authorization"))) throw new HttpError(401, "AUTH_REQUIRED", "Job credentials required");
     const db = await getDb();

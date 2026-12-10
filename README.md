@@ -64,3 +64,15 @@ API deactivation takes effect immediately. The endpoint then asks Supabase to ba
 Configure `ORG_TIMEZONE`, `ORG_NAME`, and the attendance warning policy in `.env`. Use the admin portal for calendar, schedule, project, and leave setup. Run `npm run jobs:daily` with a configured scheduler URL and secret. The job creates prior-month drafts and deduplicates accrual, carry-forward, and reminder events.
 
 See [the workflow API](docs/API_CONTRACT.md) and [the acceptance walkthrough](docs/ACCEPTANCE.md) for application and deployment checks.
+
+### Salary & Payroll setup
+
+1. Apply the payroll Prisma migration with `npx prisma migrate deploy`, then regenerate the client with `npm run build`. The Express database role needs read, insert, and update access to the new tables.
+2. In the same Supabase project as `SUPABASE_URL`, apply [the payroll Storage policy](storage/payroll-policy.sql) in the SQL editor. Keep the `hrms` schema outside the exposed Data API schemas.
+3. Run `node scripts/setup-payroll-storage.js` from the backend with the existing server-only `SUPABASE_SECRET_KEY`. The script creates or checks the private, PDF-only `hrms-payslips` bucket with a 5 MiB file limit.
+4. Schedule `GET /api/v1/jobs/payroll-cleanup` with `Authorization: Bearer <CRON_SECRET>`. It removes abandoned pending uploads and discarded drafts after their upload URLs expire. If the response contains `more: true`, run another batch.
+5. Verify in a development project with synthetic PDFs. Check direct Storage access with an employee token, upload from the deployed frontend, and download from two separate employee accounts. Confirm that only the owner can download and that an unpublished replacement leaves the previous version available.
+
+The Payroll page requires both existing admin roles and the existing privileged-session check. Admins can upload up to 15 PDFs for a month and review the employee mapping before publishing. Name a PDF after an exact employee code for automatic matching, such as `EMP001.pdf`. Validation checks file size and PDF structure. Review the PDF contents before publishing.
+
+If an upload returns HTTP 503, open the request’s **Response** tab for the error code. `DATABASE_SCHEMA_OUTDATED` means the payroll migration needs to run. `PAYROLL_BUCKET_MISSING` means the payroll Storage setup is incomplete. `PAYROLL_STORAGE_NOT_CONFIGURED` or `PAYROLL_STORAGE_ACCESS_DENIED` point to the backend configuration or Storage permissions. `PAYROLL_STORAGE_UNAVAILABLE` means the backend failed to reach Storage or received an unexpected response.

@@ -38,6 +38,7 @@ model AppUser {
   timesheetActions TimesheetAction[]
   imports ImportBatch[]
   notifications Notification[]
+  payslipUploads PayslipRevision[]
 
   @@schema("hrms")
 }
@@ -76,8 +77,52 @@ model Employee {
   timesheets    Timesheet[]
   imports       ImportBatch[]
   historical    HistoricalDay[]
+  payslips      Payslip[]
 
   @@index([departmentId])
+  @@schema("hrms")
+}
+
+model Payslip {
+  id         String            @id @default(uuid()) @db.Uuid
+  employeeId String            @db.Uuid
+  payMonth   String
+  employee   Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  revisions  PayslipRevision[]
+
+  @@unique([employeeId, payMonth])
+  @@index([payMonth, id])
+  @@schema("hrms")
+}
+
+enum PayslipRevisionStatus {
+  UPLOAD_PENDING
+  READY
+  PUBLISHED
+  SUPERSEDED
+  DISCARDED
+
+  @@schema("hrms")
+}
+
+model PayslipRevision {
+  id               String                @id @db.Uuid
+  payslipId        String                @db.Uuid
+  uploadedById     String                @db.Uuid
+  revision         Int
+  replacesRevision Int?
+  status           PayslipRevisionStatus @default(UPLOAD_PENDING)
+  objectKey        String                @unique
+  byteSize         Int
+  sha256           String?
+  createdAt        DateTime              @default(now()) @db.Timestamptz
+  publishedAt      DateTime?             @db.Timestamptz
+  cleanedAt        DateTime?             @db.Timestamptz
+  payslip          Payslip               @relation(fields: [payslipId], references: [id], onDelete: Restrict)
+  uploadedBy       AppUser               @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@unique([payslipId, revision])
+  @@index([status, cleanedAt, createdAt])
   @@schema("hrms")
 }
 
